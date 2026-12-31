@@ -1,0 +1,7 @@
+.ucet{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-left:auto;font-size:14px}.ucet button{color:#fff;border:0;min-height:36px;padding:4px 0;font-size:14px;font-weight:500;text-decoration:underline}
+body:not([data-rola]) nav{display:none}
+.vstup{max-width:400px;margin:24px auto}.vstup label{margin-bottom:14px}.vstup .main{width:100%}
+dialog.heslo{width:min(420px,calc(100vw - 24px));padding:24px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}dialog.heslo::backdrop{background:rgb(10 16 30/.55)}dialog.heslo label{margin-bottom:14px}
+/* Predajca cenníky a spoločné nastavenia len číta; databáza mu zmenu aj tak nedovolí. */
+[data-rola=predajca] :is([data-edit],[data-keep],.lenspravca),[data-rola=predajca] .item:has([data-edit]) [data-del],[data-rola=predajca] .bar:has(#cphf,#up){display:none}
+[data-rola=predajca] :is(label.btn:has(#logo),#nologo){display:none}

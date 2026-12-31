@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Vyrobí priečinky cina/ a skoda/ zo zdrojov appiek v Claude.
+Použitie: python3 -I nastroje/postav.py kod ZDROJ_CINA ZDROJ_SKODA
+          python3 -I nastroje/postav.py cenniky cina|skoda EXPORT_DB... [--obrazky PRIECINOK]
+EXPORT_DB = súbory z db_list (as_file) pre lists, settings, updates. Obrázky: <id>.jpg."""
+import json, shutil, sys, re, os
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+
+def swap(s, old, new, name, n=1):
+    if s.count(old) != n: sys.exit(f'{name}: čakal som {n}x, našiel {s.count(old)}x: {old[:90]}')
+    return s.replace(old, new)
+def cut(s, start, end, new, name):
+    i = s.find(start); j = s.find(end, i)
+    if i < 0 or j < 0 or s.count(start) != 1: sys.exit(f'{name}: nenašiel som {start[:90]}')
+    return s[:i] + new + s[j:]
+
+def kod(app, src):
+    out = ROOT / app; src = Path(src); out.mkdir(exist_ok=True)
+    for p in src.iterdir():
+        if p.is_dir(): shutil.copytree(p, out / p.name, dirs_exist_ok=True, copy_function=shutil.copyfile)
+        else: shutil.copyfile(p, out / p.name)
+    s = (out / 'app.js').read_text()
+    s = cut(s, 'const blobUrl = id =>', '\n', 'const blobUrl = id => window.claude.obrazok(id);', app)
+    s = swap(s, "sessionStorage.getItem('form')", f"sessionStorage.getItem('form-{app}')", app)
+    s = swap(s, "sessionStorage.setItem('form'", f"sessionStorage.setItem('form-{app}'", app)
+    s = cut(s, 'const saveError = e =>', '\n', "const saveError = e => e?.code === 'db' ? 'Ponuka sa neuložila, preto sa ani nestiahla. Skontroluj internet a skús to znova.' : 'PDF sa nepodarilo vytvoriť. Skús to znova.';", app)
+    # Najprv číslo a uloženie do databázy, až potom PDF: zákazník nedostane ponuku, ktorá nie je uložená.
+    s = swap(s, 'lost = await save(q); current = q.no;', "nova = !current; if (nova) q.no = await window.claude.cislo(q.no);", app)
+    s = swap(s, 'savedAt: Date.now() });', 'savedAt: Date.now() }); current = q.no; const lost = await save(q);', app)
+    s = cut(s, 'async function storeQuote(q) {', '\n}', """async function storeQuote(q) {
+  if (db) await db.doc('quotes/' + q.no).set(copy(q));
+  const i = quotes.findIndex(x => x.no === q.no); q = { ...q, autor: quotes[i]?.autor ?? window.claude.meno, moja: quotes[i]?.moja ?? true }; i < 0 ? quotes.unshift(q) : quotes[i] = q;""", app)
+    s = swap(s, 'Číslo ponuky bude ${nextNo()}.', 'Číslo ponuky bude ${nextNo()}, ak medzitým neuloží ponuku kolega.', app)
+    # Uložené ponuky: kto ju spravil, čerstvý zoznam pri otvorení, cudzia ponuka sa otvorí ako kópia.
+    s = swap(s, '${esc(skDate(q.date))}</small>', "${esc(skDate(q.date))}${q.autor ? ` · ${esc(q.autor)}` : ''}</small>", app)
+    s = swap(s, '[q.no, q.title, q.customer?.name]', '[q.no, q.title, q.customer?.name, q.autor]', app)
+    s = swap(s, '<button data-open="${esc(q.no)}">Upraviť</button><button class="x" data-del="${esc(q.no)}">Vymazať</button>',
+             '<button data-open="${esc(q.no)}">${mozem(q) ? \'Upraviť\' : \'Použiť ako vzor\'}</button>${mozem(q) ? `<button class="x" data-del="${esc(q.no)}">Vymazať</button>` : \'\'}', app)
+    s = swap(s, 'current = q.no; ' + ('location' if app == 'cina' else 'if (lost.length)'), "current = mozem(q) ? q.no : null; if (!current) { form.date = today(); form.validTo = today(dealer.days || 14); notice('Ponuka kolegu ostane bez zmeny. Táto sa uloží ako nová s vlastným číslom.'); } " + ('location' if app == 'cina' else 'if (lost.length)'), app)
+    s = swap(s, 'function viewSaved() {', """const mozem = q => q.moja || window.claude.rola === 'spravca';
+async function obnovPonuky() {
+  try {
+    const stav = a => JSON.stringify(a.map(q => [q.no, q.savedAt])), pred = stav(quotes), n = (await db.collection('quotes').get()).docs.map(d => copy(d.data())).sort((x, y) => y.savedAt - x.savedAt);
+    if (stav(n) !== pred) { quotes = n; if (location.hash === '#ulozene' && !$('#find')?.value) viewSaved(); }
+  } catch (e) { console.warn(e); notice('Ponuky kolegov sa nepodarilo obnoviť, zoznam nemusí byť aktuálny.', true); }
+}
+function viewSaved() {""", app)
+    s = swap(s, "addEventListener('hashchange', () => { route(); scrollTo(0, 0); });", "addEventListener('hashchange', () => { route(); scrollTo(0, 0); if (lists && db && location.hash === '#ulozene') obnovPonuky(); });", app)
+    # Predajca: spoločné údaje mení len správca, kontakt má každý vlastný.
+    s = swap(s, '<p>Tieto údaje sa objavia v každej ponuke.</p>', "<p>Kontaktná osoba a kontakt sú len tvoje a objavia sa v tvojich ponukách. Názov firmy, platnosť a logo sú spoločné${window.claude.rola === 'spravca' ? '' : ', mení ich správca'}.</p>", app)
+    s = swap(s, "  $('#nologo').onclick =", "  if (window.claude.rola !== 'spravca') for (const i of ['d-name', 'd-days', 'logo']) $('#' + i).disabled = true;\n  $('#nologo').onclick =", app)
+    s = re.sub(r"notice\('Ukladanie tu nefunguje\.[^']*', true\)", "notice('Ukladanie nefunguje. Obnov stránku.', true)", s)
+    if app == 'cina':
+        s = swap(s, '<p>Nahraj cenník jedného modelu v PDF. Čítanie trvá jednu až tri minúty a pred uložením všetko skontroluješ.</p>', '<p>Nové a zmenené cenníky dopĺňa týždenná kontrola webov.</p>', app)
+        s = cut(s, '<div class="bar"><label class="btn main">Nahrať PDF cenník', '<div id="prog"', '', app)
+        s = swap(s, "  $('#up').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };\n", '', app)
+    else:
+        s = swap(s, '<p>Nový cenník nahraj aj', '<p class="lenspravca">Nový cenník nahraj aj', app)
+        s = swap(s, "sampling_disabled: 'Claude nie je na tomto účte dostupný.'", "sampling_disabled: 'Toto PDF nemá rozloženie cenníka Škoda, appka ho nevie prečítať.'", app)
+    if 'claude.ai' in s: sys.exit(app + ': v texte ostalo claude.ai')
+    (out / 'app.js').write_text(s)
+    u = (out / 'updates.js').read_text(); (out / 'updates.js').write_text(swap(u, "'cenniky-videne'", f"'cenniky-videne-{app}'", app))
+    h = (out / 'index.html').read_text()
+    h = swap(h, '<html lang="sk">', f'<html lang="sk" data-app="{app}">', app)
+    h = re.sub(r'<meta name="claude:search"[^>]*>\n?', '', h)
+    h = swap(h, '<link rel="stylesheet" href="app.css">', """<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="../spolocne/web.css">""", app)
+    h = swap(h, '<script src="lib/jspdf.umd.min.js">', '<script src="../config.js"></script><script src="../spolocne/supabase-2.119.2.js"></script><script src="../spolocne/web.js"></script>\n<script src="lib/jspdf.umd.min.js">', app)
+    (out / 'index.html').write_text(h)
+
+def cenniky(app, files, imgs):
+    o = {'lists': [], 'settings': {}, 'updates': [], 'check': None}
+    for f in files:
+        for line in open(f, encoding='utf-8'):
+            if not line.startswith('{'): continue
+            r = json.loads(line); d = r.get('data'); i = r.get('id')
+            if not isinstance(d, dict): sys.exit(f'{f}: dokument {i} nemá údaje')
+            if 'customer' in d: sys.exit('Toto je export ponúk. Údaje zákazníkov do repozitára nepatria.')
+            if i == 'main': o['settings'] = {k: d[k] for k in ('name', 'logo', 'days') if d.get(k)}
+            elif i == 'check': o['check'] = d
+            elif 'trims' in d: d.pop('pdf', None); o['lists'].append({'id': i, **d})
+            elif 'items' in d or 'unchecked' in d: o['updates'].append({'id': i, **d})
+            else: sys.exit(f'{f}: neznámy dokument {i}')
+    if not o['lists']: sys.exit('v exporte nie je žiadny cenník')
+    o['lists'].sort(key=lambda l: l['id']); need = set(); out = ROOT / app
+    for l in o['lists']: need |= set(l.get('photos') or []) | {c['photo'] for c in l['colors'] if c.get('photo')}
+    miss = []
+    for p in sorted(need):
+        dst = out / (p if p.startswith('farby/') else f'fotky/{p}.jpg')
+        if dst.exists(): continue
+        src = Path(imgs or '/nic') / f'{p}.jpg'
+        if src.exists(): dst.parent.mkdir(exist_ok=True); shutil.copyfile(src, dst)
+        else: miss.append(p)
+    (out / 'cenniky.json').write_text(json.dumps(o, ensure_ascii=False, separators=(',', ':')))
+    print(app, len(o['lists']), 'cenníkov,', len(need), 'obrázkov'); 
+    if miss: sys.exit('CHÝBAJÚ obrázky (stiahni cez read_asset): ' + ' '.join(miss))
+
+a = sys.argv[1:]
+if a[:1] == ['kod'] and len(a) == 3: kod('cina', a[1]); kod('skoda', a[2])
+elif a[:1] == ['cenniky'] and len(a) > 2:
+    im = a[a.index('--obrazky') + 1] if '--obrazky' in a else None
+    cenniky(a[1], a[2:a.index('--obrazky')] if im else a[2:], im)
+else: sys.exit(__doc__)
