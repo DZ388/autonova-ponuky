@@ -93,7 +93,7 @@ function state() {
   for (const d of form.discounts) if (d.auto) d.value = promo ? eurInput(promo) : '';
   const r = compute({ lines, discounts: form.discounts, final: form.final, vat: l.vat });
   const q = r.final == null ? null : quoteModel({ list: withOptions(l, picked), trimIndex: 0, lines, result: r, color: c?.name, chosen, no: current || nextNo(), date: form.date, validTo: form.validTo,
-    customer: { name: form.name.trim(), addr: form.addr.trim(), contact: form.contact.trim() }, dealer: { name: dealer.name || '', person: dealer.person || '', contact: dealer.contact || '', logo: dealer.logo || '' }, photo: form.photo });
+    customer: { name: form.name.trim(), addr: form.addr.trim(), contact: form.contact.trim() }, dealer: { name: dealer.name || '', person: window.claude.predajca(form.predajca).meno, contact: window.claude.predajca(form.predajca).kontakt, logo: dealer.logo || '' }, photo: form.photo });
   return { l, t, c, r, q, picked, promo };
 }
 /** Na čo si dať pozor pri kombinácii príplatkov. Podmienky cenníka sa len pripomenú, appka ich nevyhodnocuje. */
@@ -118,6 +118,7 @@ function viewQuote() {
   <h2>Zľavy</h2><p class="hint">Pridaj ich, koľko treba. Percentá sa rátajú z cenníkovej ceny s príplatkami a všetky zľavy sa sčítajú.</p><div id="discs"></div><div class="bar" style="margin:10px 0 0"><button type="button" id="addd">Pridať zľavu</button><button type="button" id="useintro" hidden></button></div><p class="hint" id="intro"></p><datalist id="dnames">${[...new Set(quotes.flatMap(q => (q.discounts || []).map(d => d.name)).filter(n => n && n !== 'Ďalšia zľava' && n !== PROMO))].slice(0, 30).map(n => `<option value="${esc(n)}">`).join('')}</datalist>
   <h2>Výsledná cena</h2>
   <label>Dohodnutá cena s DPH v € (nepovinné)<input id="f-final" inputmode="decimal" autocomplete="off" value="${esc(form.final)}" placeholder="Nechaj prázdne a cena sa vypočíta zo zliav"></label><p class="bad" id="perr" role="alert"></p><div class="sum" id="sum"></div>
+  <h2>Predajca</h2><label>Kto robí ponuku<select id="f-predajca">${window.claude.predajca(form.predajca).id ? '' : '<option value="">Vyber predajcu</option>'}${window.claude.predajcovia(form.predajca).map(p => `<option value="${esc(p.id)}"${p.id === window.claude.predajca(form.predajca).id ? ' selected' : ''}>${esc(p.meno)}</option>`).join('')}</select></label>
   <h2>Zákazník</h2><label>Meno alebo firma<input id="f-name" autocomplete="off" value="${esc(form.name)}"></label>
   <div class="g2" style="margin-top:12px"><label>Adresa<input id="f-addr" autocomplete="off" value="${esc(form.addr)}"></label><label>E-mail alebo telefón<input id="f-contact" autocomplete="off" value="${esc(form.contact)}"></label>
   <label>Dátum vystavenia<input type="date" id="f-date" value="${esc(form.date)}"></label><label>Ponuka platí do<input type="date" id="f-validTo" value="${esc(form.validTo)}"></label></div>
@@ -130,13 +131,14 @@ function viewQuote() {
     if (id === 'ofind') { find = el.value; return drawOpts(); }
     if (el.name === 'photo') form.photo = el.value;
     else if (el.dataset.d) { const [i, k] = el.dataset.d.split('.'), d = form.discounts[i]; d[k] = el.value; if (k !== 'name' && d.auto) { delete d.auto; } }
-    else if (id === 'f-list') { const keep = form; find = ''; openG.clear(); form = { ...newForm(lists.find(x => x.id === el.value)), name: keep.name, addr: keep.addr, contact: keep.contact, date: keep.date, validTo: keep.validTo }; viewQuote(); return $('#f-list').focus(); }
+    else if (id === 'f-list') { const keep = form; find = ''; openG.clear(); form = { ...newForm(lists.find(x => x.id === el.value)), name: keep.name, addr: keep.addr, contact: keep.contact, date: keep.date, validTo: keep.validTo, predajca: keep.predajca }; viewQuote(); return $('#f-list').focus(); }
     else if (id === 'f-trim' || id === 'f-lv') { form.trim = Number(el.value); fit(); }
     else if (id === 'f-en') { const L = curList(), lv = L.trims[form.trim].lv, en = Number(el.value), k = L.trims.findIndex(t => t.en === en && t.lv === lv); form.trim = k < 0 ? L.trims.findIndex(t => t.en === en) : k; if (k < 0) notice(`Výbava ${L.levels[lv]} sa s týmto motorom nevyrába. Vybrala sa ${L.trims[form.trim].name}.`); fit(); viewQuote(); return $('#f-en').focus(); }
     else if (id === 'f-color') { form.color = el.value; pickPhoto(); drawAsk(); }
     else if (el.dataset.opt) { form.opts[el.dataset.opt] = el.checked; drawOpts(); $(`[data-opt="${el.dataset.opt}"]`)?.focus(); }
     else if (el.dataset.ask) form.ask[el.dataset.ask] = el.value;
     else if (el.dataset.x) { const [i, k] = el.dataset.x.split('.'); form.extras[i][k] = el.value; }
+    else if (id === 'f-predajca') { form.predajca = el.value; window.claude.zapamatajPredajcu(el.value); el.querySelector('[value=""]')?.remove(); }
     else if (id?.startsWith('f-')) form[id.slice(2)] = el.value;
     refresh();
   });
@@ -144,7 +146,7 @@ function viewQuote() {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'addx') { form.extras.push({ name: '', price: '' }); drawExtras(); $(`[data-x="${form.extras.length - 1}.name"]`).focus(); }
     if (b.dataset.rmx) { form.extras.splice(b.dataset.rmx, 1); drawExtras(); refresh(); }
-    if (b.id === 'usenew') { const k = form; form = { ...newForm(lists.find(x => x.id === curList().replacedBy)), name: k.name, addr: k.addr, contact: k.contact, date: k.date, validTo: k.validTo }; viewQuote(); }
+    if (b.id === 'usenew') { const k = form; form = { ...newForm(lists.find(x => x.id === curList().replacedBy)), name: k.name, addr: k.addr, contact: k.contact, date: k.date, validTo: k.validTo, predajca: k.predajca }; viewQuote(); }
     if (b.id === 'fresh') { form = newForm(curList()); current = null; find = ''; openG.clear(); viewQuote(); }
     if (b.id === 'useintro') { form.discounts.unshift({ name: PROMO, type: 'eur', value: '', auto: 'intro' }); refresh(); drawDiscounts(); $('#discs input')?.focus(); }
     if (b.id === 'addd') { form.discounts.push({ name: '', type: 'eur', value: '' }); drawDiscounts(); $(`[data-d="${form.discounts.length - 1}.name"]`).focus(); }
@@ -153,10 +155,11 @@ function viewQuote() {
   });
   f.addEventListener('submit', async e => {
     e.preventDefault(); const b = $('#dl'), { q } = state(); if (!q || b.disabled) return;
+    if ($('#f-predajca').options.length > 1 && !$('#f-predajca').value) { $('#f-predajca').focus(); return notice('Vyber, kto robí ponuku.', true); }
     b.disabled = true; b.textContent = 'Pripravujem PDF…';
     try {
       const saved = pack(form, curList()), nova = !current; if (nova) q.no = await window.claude.cislo(q.no);
-      await storeQuote({ ...q, listId: form.listId, form: saved, savedAt: Date.now() }); current = q.no; const lost = await save(q);
+      await storeQuote({ ...q, listId: form.listId, form: { ...saved, predajca: window.claude.predajca(form.predajca).id }, predajca: window.claude.predajca(form.predajca).id, savedAt: Date.now() }); current = q.no; const lost = await save(q);
       notice(lost ? `Ponuka ${q.no} je uložená, ale fotka auta sa nenačítala a v PDF chýba.` : `Ponuka ${q.no} je stiahnutá a uložená.`, lost);
     } catch (x) { console.error(x); notice(saveError(x), true); }
     if (b.isConnected) { b.disabled = false; b.textContent = 'Stiahnuť PDF ponuku'; refresh(); }
@@ -374,27 +377,27 @@ async function obnovPonuky() {
 function viewSaved() {
   main.innerHTML = `<h1>Uložené ponuky</h1>${quotes.length > 5 ? '<label style="max-width:420px">Hľadať<input id="find" type="search" placeholder="Meno, číslo alebo auto"></label>' : ''}<div id="ql"></div>`;
   const draw = (t = '') => {
-    const s = t.toLowerCase(), a = quotes.filter(q => [q.no, q.title, q.customer?.name, q.autor].join(' ').toLowerCase().includes(s));
-    $('#ql').innerHTML = a.map(q => `<div class="item"><div><strong>${esc(q.customer?.name || 'Bez mena')}</strong><br><small>${esc(q.no)} · ${esc(q.title)} · ${esc(skDate(q.date))}${q.autor ? ` · ${esc(q.autor)}` : ''}</small></div><b>${esc(eur(q.final))}</b><button data-dl="${esc(q.no)}">Stiahnuť</button><button data-open="${esc(q.no)}">${mozem(q) ? 'Upraviť' : 'Použiť ako vzor'}</button>${mozem(q) ? `<button class="x" data-del="${esc(q.no)}">Vymazať</button>` : ''}</div>`).join('') || `<p class="mut">${quotes.length ? 'Nič sa nenašlo.' : 'Zatiaľ nič. Ponuka sa sem uloží, keď ju stiahneš.'}</p>`;
+    const s = t.toLowerCase(), a = quotes.filter(q => [q.no, q.title, q.customer?.name, q.autor, q.dealer?.person].join(' ').toLowerCase().includes(s));
+    $('#ql').innerHTML = a.map(q => `<div class="item"><div><strong>${esc(q.customer?.name || 'Bez mena')}</strong><br><small>${esc(q.no)} · ${esc(q.title)} · ${esc(skDate(q.date))}${q.dealer?.person ? ` · ${esc(q.dealer.person)}` : ''}${q.autor && q.autor !== q.dealer?.person ? ` · vytvoril účet ${esc(q.autor)}` : ''}</small></div><b>${esc(eur(q.final))}</b><button data-dl="${esc(q.no)}">Stiahnuť</button><button data-open="${esc(q.no)}">${mozem(q) ? 'Upraviť' : 'Použiť ako vzor'}</button>${mozem(q) ? `<button class="x" data-del="${esc(q.no)}">Vymazať</button>` : ''}</div>`).join('') || `<p class="mut">${quotes.length ? 'Nič sa nenašlo.' : 'Zatiaľ nič. Ponuka sa sem uloží, keď ju stiahneš.'}</p>`;
   };
   draw(); if ($('#find')) $('#find').oninput = e => draw(e.target.value);
   $('#ql').onclick = async e => {
     const b = e.target.closest('button'); if (!b) return; const q = quotes.find(q => q.no === (b.dataset.dl || b.dataset.open || b.dataset.del));
     if (b.dataset.dl) { b.disabled = true; try { if (await save(copy(q))) notice('PDF je stiahnuté, ale fotka auta sa nenačítala.', true); } catch (x) { notice(saveError(x).replace(', ponuka sa neuložila', ''), true); } b.disabled = false; }
-    if (b.dataset.open) { if (!lists.some(l => l.id === q.listId)) return notice('Cenník k tejto ponuke už nie je uložený. PDF sa dá stále stiahnuť.', true); const { f, lost } = unpack(q.form, lists.find(l => l.id === q.listId)); form = f; current = mozem(q) ? q.no : null; if (!current) { form.date = today(); form.validTo = today(dealer.days || 14); notice('Ponuka kolegu ostane bez zmeny. Táto sa uloží ako nová s vlastným číslom.'); } if (lost.length) notice(`Cenník sa medzitým zmenil. V novom už nie je: ${lost.join(', ')}.`, true); location.hash = '#ponuka'; }
+    if (b.dataset.open) { if (!lists.some(l => l.id === q.listId)) return notice('Cenník k tejto ponuke už nie je uložený. PDF sa dá stále stiahnuť.', true); const { f, lost } = unpack(q.form, lists.find(l => l.id === q.listId)); form = f; current = mozem(q) ? q.no : null; form.predajca = current ? q.predajca || window.claude.najdiPredajcu(q.dealer?.person) : ''; if (!current) { form.date = today(); form.validTo = today(dealer.days || 14); notice('Ponuka kolegu ostane bez zmeny. Táto sa uloží ako nová s vlastným číslom.'); } if (lost.length) notice(`Cenník sa medzitým zmenil. V novom už nie je: ${lost.join(', ')}.`, true); location.hash = '#ponuka'; }
     if (b.dataset.del) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Naozaj vymazať?'; return; } try { if (db) await db.doc('quotes/' + q.no).delete(); quotes = quotes.filter(x => x !== q); if (current === q.no) current = null; viewSaved(); } catch { notice('Ponuku sa nepodarilo vymazať.', true); } }
   };
 }
 function viewDealer() {
   const s = { days: 14, ...dealer };
-  main.innerHTML = `<h1>Predajca</h1><p>Kontaktná osoba a kontakt sú len tvoje a objavia sa v tvojich ponukách. Názov firmy, platnosť a logo sú spoločné${window.claude.rola === 'spravca' ? '' : ', mení ich správca'}.</p><form id="df" style="max-width:640px"><label>Názov firmy<input id="d-name" value="${esc(s.name)}"></label><div class="g2" style="margin:12px 0"><label>Kontaktná osoba<input id="d-person" value="${esc(s.person)}"></label><label>E-mail alebo telefón<input id="d-contact" value="${esc(s.contact)}"></label><label>Platnosť ponuky v dňoch<input id="d-days" type="number" min="1" max="365" value="${esc(s.days)}"></label></div>
-  <p style="margin-bottom:4px"><b>Logo</b></p><div id="lg"></div><div class="bar"><label class="btn">Vybrať logo<input type="file" id="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml"></label><button type="button" class="x" id="nologo">Bez loga</button></div><div class="bar"><button class="main">Uložiť údaje</button></div></form>`;
+  main.innerHTML = `<h1>Predajcovia</h1><div id="ludia"></div><section id="firma"><h2>Firma</h2><p>Tieto údaje sú spoločné a objavia sa v každej ponuke.</p><form id="df" style="max-width:640px"><label>Názov firmy<input id="d-name" value="${esc(s.name)}"></label><div class="g2" style="margin:12px 0"><label>Platnosť ponuky v dňoch<input id="d-days" type="number" min="1" max="365" value="${esc(s.days)}"></label></div>
+  <p style="margin-bottom:4px"><b>Logo</b></p><div id="lg"></div><div class="bar"><label class="btn">Vybrať logo<input type="file" id="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml"></label><button type="button" class="x" id="nologo">Bez loga</button></div><div class="bar"><button class="main">Uložiť údaje firmy</button></div></form></section>`;
+  window.claude.strankaPredajcov($('#ludia'), notice);
   let logo = s.logo || ''; const draw = () => $('#lg').innerHTML = logo ? `<img src="${esc(logo)}" alt="Logo" style="max-width:240px;max-height:80px;background:#fff;padding:8px">` : '<p class="hint">Bez loga bude hore názov firmy.</p>'; draw();
   $('#logo').onchange = async e => { try { logo = await toData(await readUrl(e.target.files[0]), 600, 0, 'image/png'); if (logo.length > 60000) logo = await toData(logo, 600); draw(); } catch { notice('Logo sa nepodarilo načítať. Skús PNG alebo JPG.', true); } };
-  if (window.claude.rola !== 'spravca') for (const i of ['d-name', 'd-days', 'logo']) $('#' + i).disabled = true;
   $('#nologo').onclick = () => { logo = ''; draw(); };
-  $('#df').onsubmit = async e => { e.preventDefault(); const next = { name: $('#d-name').value.trim(), person: $('#d-person').value.trim(), contact: $('#d-contact').value.trim(), days: Math.min(365, Math.max(1, parseInt($('#d-days').value) || 14)), logo };
-    try { if (db) await db.doc('settings/main').set(next); if (form && next.days !== (dealer.days || 14)) form.validTo = today(next.days); dealer = next; notice('Údaje predajcu sú uložené.'); } catch { notice('Údaje sa nepodarilo uložiť. Skús to znova.', true); } };
+  $('#df').onsubmit = async e => { e.preventDefault(); const next = { name: $('#d-name').value.trim(), days: Math.min(365, Math.max(1, parseInt($('#d-days').value) || 14)), logo };
+    try { if (db) await db.doc('settings/main').set(next); if (form && next.days !== (dealer.days || 14)) form.validTo = today(next.days); dealer = next; notice('Údaje firmy sú uložené.'); } catch { notice('Údaje sa nepodarilo uložiť. Skús to znova.', true); } };
 }
 
 /* ---------- Štart ---------- */

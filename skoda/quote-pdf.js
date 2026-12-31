@@ -55,7 +55,7 @@ export async function buildPdf(q, images = {}, NAVY = BLUE) {
   };
   const cw = (W - 16) / 3;
   const ends = [block(L, cw, 'Zákazník', q.customer.name || '–', [q.customer.addr, q.customer.contact]),
-    block(L + cw + 8, cw, 'Predajca', q.dealer.name, [q.dealer.person, q.dealer.contact])];
+    block(L + cw + 8, cw, 'Predajca', q.dealer.name, [q.dealer.person, ...(q.dealer.contact || '').split('\n')])];
   const dx = L + 2 * (cw + 8); let k = block(dx, cw, 'Dátum vystavenia', skDate(q.date), []) + 1.5;
   if (q.validTo) { set('Regular', 8, LIGHT); k += text('Ponuka platí do', dx, k); set('Bold', 9.3); k += text(skDate(q.validTo), dx, k); }
   y = Math.max(...ends, k) + 6;

@@ -47,9 +47,25 @@ async function obnovPonuky() {
 }
 function viewSaved() {""", app)
     s = swap(s, "addEventListener('hashchange', () => { route(); scrollTo(0, 0); });", "addEventListener('hashchange', () => { route(); scrollTo(0, 0); if (lists && db && location.hash === '#ulozene') obnovPonuky(); });", app)
-    # Predajca: spoločné údaje mení len správca, kontakt má každý vlastný.
-    s = swap(s, '<p>Tieto údaje sa objavia v každej ponuke.</p>', "<p>Kontaktná osoba a kontakt sú len tvoje a objavia sa v tvojich ponukách. Názov firmy, platnosť a logo sú spoločné${window.claude.rola === 'spravca' ? '' : ', mení ich správca'}.</p>", app)
-    s = swap(s, "  $('#nologo').onclick =", "  if (window.claude.rola !== 'spravca') for (const i of ['d-name', 'd-days', 'logo']) $('#' + i).disabled = true;\n  $('#nologo').onclick =", app)
+    # Predajcovia: zoznam a účty kreslí spolocne/predajcovia.js, firemné údaje mení len správca.
+    s = swap(s, '<h1>Predajca</h1><p>Tieto údaje sa objavia v každej ponuke.</p><form id="df" style="max-width:640px">', '<h1>Predajcovia</h1><div id="ludia"></div><section id="firma"><h2>Firma</h2><p>Tieto údaje sú spoločné a objavia sa v každej ponuke.</p><form id="df" style="max-width:640px">', app)
+    s = swap(s, '<label>Kontaktná osoba<input id="d-person" value="${esc(s.person)}"></label><label>E-mail alebo telefón<input id="d-contact" value="${esc(s.contact)}"></label>', '', app)
+    s = swap(s, '<button class="main">Uložiť údaje</button></div></form>`;', '<button class="main">Uložiť údaje firmy</button></div></form></section>`;\n  window.claude.strankaPredajcov($(\'#ludia\'), notice);', app)
+    s = swap(s, "person: $('#d-person').value.trim(), contact: $('#d-contact').value.trim(), ", '', app)
+    s = swap(s, 'Údaje predajcu sú uložené.', 'Údaje firmy sú uložené.', app)
+    s = swap(s, "person: dealer.person || '', contact: dealer.contact || ''", "person: window.claude.predajca(form.predajca).meno, contact: window.claude.predajca(form.predajca).kontakt", app)
+    s = swap(s, '<h2>Zákazník</h2>', """<h2>Predajca</h2><label>Kto robí ponuku<select id="f-predajca">${window.claude.predajca(form.predajca).id ? '' : '<option value="">Vyber predajcu</option>'}${window.claude.predajcovia(form.predajca).map(p => `<option value="${esc(p.id)}"${p.id === window.claude.predajca(form.predajca).id ? ' selected' : ''}>${esc(p.meno)}</option>`).join('')}</select></label>
+  <h2>Zákazník</h2>""", app)
+    s = swap(s, "    else if (id?.startsWith('f-')) form[id.slice(2)] = el.value;", "    else if (id === 'f-predajca') { form.predajca = el.value; window.claude.zapamatajPredajcu(el.value); el.querySelector('[value=\"\"]')?.remove(); }\n    else if (id?.startsWith('f-')) form[id.slice(2)] = el.value;", app)
+    s = swap(s, "if (!q || b.disabled) return;", "if (!q || b.disabled) return;\n    if ($('#f-predajca').options.length > 1 && !$('#f-predajca').value) { $('#f-predajca').focus(); return notice('Vyber, kto robí ponuku.', true); }", app)
+    s = swap(s, 'date: keep.date, validTo: keep.validTo', 'date: keep.date, validTo: keep.validTo, predajca: keep.predajca', app)
+    s = swap(s, 'date: k.date, validTo: k.validTo', 'date: k.date, validTo: k.validTo, predajca: k.predajca', app)
+    s = swap(s, 'form: saved, savedAt: Date.now() }', 'form: { ...saved, predajca: window.claude.predajca(form.predajca).id }, predajca: window.claude.predajca(form.predajca).id, savedAt: Date.now() }', app)
+    # Staršia ponuka predajcu v údajoch nemá, nájde sa podľa mena. Vzor od kolegu dostane toho, kto ho použil.
+    s = swap(s, 'current = mozem(q) ? q.no : null;', "current = mozem(q) ? q.no : null; form.predajca = current ? q.predajca || window.claude.najdiPredajcu(q.dealer?.person) : '';", app)
+    s = swap(s, "${q.autor ? ` · ${esc(q.autor)}` : ''}</small>", "${q.dealer?.person ? ` · ${esc(q.dealer.person)}` : ''}${q.autor && q.autor !== q.dealer?.person ? ` · vytvoril účet ${esc(q.autor)}` : ''}</small>", app)
+    s = swap(s, 'q.customer?.name, q.autor]', 'q.customer?.name, q.autor, q.dealer?.person]', app)
+    q = (out / 'quote-pdf.js').read_text(); (out / 'quote-pdf.js').write_text(swap(q, '[q.dealer.person, q.dealer.contact]', "[q.dealer.person, ...(q.dealer.contact || '').split('\\n')]", app))
     s = re.sub(r"notice\('Ukladanie tu nefunguje\.[^']*', true\)", "notice('Ukladanie nefunguje. Obnov stránku.', true)", s)
     if app == 'cina':
         s = swap(s, '<p>Nahraj cenník jedného modelu v PDF. Čítanie trvá jednu až tri minúty a pred uložením všetko skontroluješ.</p>', '<p>Nové a zmenené cenníky dopĺňa týždenná kontrola webov.</p>', app)
@@ -63,11 +79,12 @@ function viewSaved() {""", app)
     u = (out / 'updates.js').read_text(); (out / 'updates.js').write_text(swap(u, "'cenniky-videne'", f"'cenniky-videne-{app}'", app))
     h = (out / 'index.html').read_text()
     h = swap(h, '<html lang="sk">', f'<html lang="sk" data-app="{app}">', app)
+    h = swap(h, '>Predajca</a>', '>Predajcovia</a>', app)
     h = re.sub(r'<meta name="claude:search"[^>]*>\n?', '', h)
     h = swap(h, '<link rel="stylesheet" href="app.css">', """<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <link rel="stylesheet" href="app.css"><link rel="stylesheet" href="../spolocne/web.css">""", app)
-    h = swap(h, '<script src="lib/jspdf.umd.min.js">', '<script src="../config.js"></script><script src="../spolocne/supabase-2.119.2.js"></script><script src="../spolocne/web.js"></script>\n<script src="lib/jspdf.umd.min.js">', app)
+    h = swap(h, '<script src="lib/jspdf.umd.min.js">', '<script src="../config.js"></script><script src="../spolocne/supabase-2.119.2.js"></script><script src="../spolocne/predajcovia.js"></script><script src="../spolocne/web.js"></script>\n<script src="lib/jspdf.umd.min.js">', app)
     (out / 'index.html').write_text(h)
 
 def cenniky(app, files, imgs):

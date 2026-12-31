@@ -6,7 +6,7 @@
   const copy = o => JSON.parse(JSON.stringify(o));
   const BUCKET = 'ponuky-obrazky', LOGO = '@logo';
   let sb = null, user = null, ja = null, zaklad = { lists: [], settings: {}, updates: [], check: null }, logo = '';
-  const obrazky = new Map();
+  const obrazky = new Map(); let ludia = [], maZoznam = true;
   const must = r => { if (r.error) throw Object.assign(new Error(r.error.message), { code: 'db', cause: r.error }); return r.data; };
   const T = () => sb.from('dokumenty'), kde = (q, k, id) => { q = q.eq('app', APP).eq('kolekcia', k); return id == null ? q : q.eq('id', id); };
   const snap = (id, d) => ({ id, exists: d != null, data: () => d });
@@ -15,6 +15,25 @@
     const out = [];
     for (let i = 0; ; i += 500) { const a = must(await kde(T().select('id,data,autor,autor_meno'), k).order('id').range(i, i + 499)); out.push(...a); if (a.length < 500) return out; }
   }
+  /** Predajcovia appky. Kým v databáze tabuľka nie je (nespustené predajcovia.sql), ostáva len prihlásený človek. */
+  async function nacitajLudi() {
+    const r = await sb.from('predajcovia').select('id,meno,telefon,email,aktivny,user_id').eq('app', APP);
+    if (r.error && ['PGRST205', '42P01'].includes(r.error.code)) { maZoznam = false; ludia = [{ id: '', meno: ja.osoba || ja.meno, telefon: '', email: ja.kontakt, aktivny: true, user_id: user.id }]; return; }
+    maZoznam = true; ludia = must(r).sort((a, b) => a.meno.localeCompare(b.meno, 'sk'));
+  }
+  const mojPredajca = () => ludia.find(p => p.user_id === user.id);
+  const zapamatany = () => { try { return localStorage.getItem('predajca-' + APP) || ''; } catch { return ''; } };
+  /** Predajca na ponuke: vybraný, inak prihlásený. Spoločný účet svojho predajcu nemá, dostane toho, kto sa v tomto prehliadači vybral naposledy, alebo nikoho. */
+  const predajca = id => { const p = ludia.find(p => p.id === id) || (mojPredajca()?.aktivny ? mojPredajca() : ludia.find(p => p.aktivny && p.id === zapamatany())); return p ? { ...p, kontakt: [p.telefon, p.email].filter(Boolean).join('\n') } : { id: '', meno: '', kontakt: '' }; };
+  const ucty = {
+    spravca: () => ja.rola === 'spravca', ja: () => user.id, zoznam: () => ludia, nacitaj: nacitajLudi,
+    uloz: async (id, n) => {
+      if (!maZoznam) throw new Error('V databáze chýba tabuľka predajcovia, spusti predajcovia.sql');
+      const q = sb.from('predajcovia'), r = must(await (id ? q.update(n).eq('id', id) : q.insert({ app: APP, ...n })).select('id')); if (!r.length) throw new Error('nezmenené');
+      await nacitajLudi();
+    },
+    zmaz: async p => { if (!must(await sb.from('predajcovia').delete().eq('id', p.id).select('id')).length) throw new Error('nezmazané'); await nacitajLudi(); }
+  };
   /** Obrázky zo súkromného úložiska stiahne vopred, appka potom pýta adresu synchrónne. */
   async function nacitajObrazky(rows) {
     const ids = new Set(JSON.stringify(rows).match(/ulozisko\/[a-z]+\/[0-9a-f-]+/g) || []);
@@ -33,10 +52,10 @@
   }
   async function ponuky() {
     const rows = await vsetko('quotes'); await nacitajObrazky(rows);
-    return rows.map(r => snap(r.id, { ...r.data, dealer: { ...r.data.dealer, logo: r.data.dealer?.logo === LOGO ? logo : r.data.dealer?.logo || '' }, autor: r.autor_meno, moja: r.autor === user.id }));
+    return rows.map(r => snap(r.id, { ...r.data, dealer: { ...r.data.dealer, logo: r.data.dealer?.logo === LOGO ? logo : r.data.dealer?.logo || '' }, autor: r.autor_meno, moja: r.autor === user.id || (!!r.data.predajca && r.data.predajca === mojPredajca()?.id) }));
   }
   async function nastavenia() {
-    const r = must(await kde(T().select('data'), 'settings', 'main').maybeSingle()), d = { ...zaklad.settings, ...r?.data, person: ja.osoba, contact: ja.kontakt };
+    const r = must(await kde(T().select('data'), 'settings', 'main').maybeSingle()), d = { ...zaklad.settings, ...r?.data };
     logo = d.logo || ''; return d;
   }
   const db = {
@@ -52,9 +71,7 @@
         set: async d => {
           d = copy(d);
           if (path === 'settings/main') {
-            const { person, contact, ...firma } = d;
-            must(await sb.from('clenovia').update({ osoba: person, kontakt: contact }).eq('user_id', user.id)); Object.assign(ja, { osoba: person, kontakt: contact });
-            if (ja.rola !== 'spravca') return; d = firma; logo = firma.logo || '';
+            logo = d.logo || '';
           }
           if (k === 'quotes') { delete d.autor; delete d.moja; if (d.dealer?.logo && d.dealer.logo === logo) d.dealer.logo = LOGO; }
           must(await T().upsert({ app: APP, kolekcia: k, id, data: d }));
@@ -108,14 +125,14 @@
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { storageKey: 'ponuky-' + APP, detectSessionInUrl: false } });
     user = (await sb.auth.getSession()).data.session?.user || await formular();
     for (; ;) try {
-      ja = must(await sb.from('clenovia').select('meno,rola,appky,osoba,kontakt').eq('user_id', user.id).maybeSingle());
-      const r = await fetch('cenniky.json', { cache: 'no-cache' }); if (!r.ok) throw new Error('cenniky.json ' + r.status); zaklad = await r.json(); break;
+      ja = must(await sb.from('clenovia').select('*').eq('user_id', user.id).maybeSingle());
+      const r = await fetch('cenniky.json', { cache: 'no-cache' }); if (!r.ok) throw new Error('cenniky.json ' + r.status); zaklad = await r.json(); if (ja) await nacitajLudi(); break;
     } catch (e) {
       console.error(e); if (!(await sb.auth.getSession()).data.session) { user = await formular(); continue; }
       main.innerHTML = '<p class="load">Údaje sa nepodarilo načítať. Skontroluj internet.</p><button class="main">Skúsiť znova</button>'; await new Promise(ok => main.querySelector('button').onclick = ok);
       main.innerHTML = '<p class="load">Načítavam cenníky…</p>';
     }
-    const u = document.createElement('div'); u.className = 'ucet'; u.innerHTML = `<span>${esc(ja?.meno || user.email)}</span>${ja ? '<button type="button" data-heslo>Zmeniť heslo</button>' : ''}<button type="button" data-von>Odhlásiť sa</button>`;
+    const u = document.createElement('div'); u.className = 'ucet'; u.innerHTML = `<span>${esc(ja?.meno || user.email)}</span>${ja && !ja.spolocny ? '<button type="button" data-heslo>Zmeniť heslo</button>' : ''}<button type="button" data-von>Odhlásiť sa</button>`;
     u.onclick = e => { if (e.target.matches('[data-heslo]')) noveHeslo(); if (e.target.matches('[data-von]')) odhlas(); }; document.querySelector('header').append(u);
     if (!ja?.appky.includes(APP)) { main.innerHTML = '<h1>Bez prístupu</h1><p>Tvoj účet nemá prístup do tejto appky. Povie ti viac jej správca.</p>'; return new Promise(() => { }); }
     document.body.dataset.rola = ja.rola;
@@ -125,7 +142,11 @@
   window.claude = {
     use: async n => ({ db, assets, downloads })[n] ?? null,
     hot: { ready: start => vstup().then(() => start()) },
-    get rola() { return ja?.rola; }, get meno() { return ja?.meno || ''; },
+    get rola() { return ja?.rola; }, get meno() { return ja?.meno || ''; }, predajca,
+    /** Do výberu pri ponuke: viditeľní predajcovia a ten, kto je na ponuke už napísaný. */
+    predajcovia: id => ludia.filter(p => p.aktivny || p.id === id), najdiPredajcu: meno => ludia.find(p => p.meno === meno)?.id || '',
+    zapamatajPredajcu: id => { try { localStorage.setItem('predajca-' + APP, id); } catch { } },
+    strankaPredajcov: window.PREDAJCOVIA(ucty),
     obrazok: id => /^(blob:|data:|farby\/)/.test(id) ? id : id.startsWith('ulozisko/') ? obrazky.get(id) || 'chyba' : `fotky/${encodeURIComponent(id)}.jpg`,
     /** Nové číslo ponuky pre rok z predbežného čísla CP-RRRR-NNNN. */
     cislo: async no => must(await sb.rpc('daj_cislo', { a: APP, r: Number(no.split('-')[1]) }))

@@ -3,7 +3,7 @@
 Dve oddelené appky: `cina/` (Dongfeng, Forthing, Hongqi) a `skoda/`. Stránku drží GitHub Pages, prihlásenie a spoločné ponuky Supabase.
 
 ## Kto čo môže
-- **Predajca** vidí všetky ponuky svojej appky, mení a maže len vlastné. Kolegovu ponuku použije ako vzor, uloží sa s novým číslom. Cenníky len číta.
+- **Predajca** vidí všetky ponuky svojej appky, mení a maže len tie, ktoré vytvoril alebo je na nich uvedený ako predajca. Kolegovu ponuku použije ako vzor, uloží sa s novým číslom. Cenníky len číta.
 - **Správca** mení a maže všetko, upravuje cenníky, názov firmy, logo a platnosť ponuky.
 - Bez prihlásenia a zaradenia do appky databáza nevydá nič. Samotné stránky, fotky a cenníky sú verejné súbory, tak ako na weboch importérov.
 
@@ -14,7 +14,14 @@ Dve oddelené appky: `cina/` (Dongfeng, Forthing, Hongqi) a `skoda/`. Stránku d
 4. **Project Settings → API Keys**: adresu projektu a verejný kľúč (publishable alebo anon) daj do `config.js`. Tajný kľúč (secret, service_role) nikam nedávaj.
 5. Repozitár musí byť verejný (GitHub Pages zadarmo inak nejde). **Settings → Pages → Deploy from a branch → main, / (root)**.
 
-## Pridať človeka
+## Predajcovia a demo účet
+1. **Authentication → Users → Add user → Create new user**: `demo@autonova.sk`, heslo, zaškrtni **Auto Confirm User**.
+2. **SQL Editor → New query**: vlož celý `predajcovia.sql` a daj **Run**. Vypíše „Demo: predajca, cina + skoda, spoločný účet so zamknutým heslom“.
+3. V appke ako správca: **Predajcovia → Pridať predajcu**. Pri ponuke sa potom vyberie, kto ju robí. Každá appka má vlastný zoznam.
+
+Cez demo účet pracujú všetci ako jeden človek, takže si ponuky môžu navzájom meniť aj mazať. Heslo demo účtu sa zmeniť nedá, na zmenu ho treba na chvíľu odomknúť: `update public.clenovia set spolocny = false where meno = 'Demo';`, po zmene znova spusti posledný riadok `predajcovia.sql`.
+
+## Pridať človeka s vlastným prihlásením
 1. **Authentication → Users → Add user → Create new user**: e-mail, prvé heslo, zaškrtni **Auto Confirm User**. Predajca si ho v appke zmení.
 2. **SQL Editor** (rola `spravca` alebo `predajca`, appky `{cina}`, `{skoda}` alebo `{cina,skoda}`):
    ```sql
