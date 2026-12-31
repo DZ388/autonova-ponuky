@@ -2,5 +2,5 @@
 // Tajný kľúč (secret / service_role) sem NIKDY nedávaj.
 window.PONUKY_CONFIG = {
   supabaseUrl: "",
-  supabaseKey: ""
+  supabaseKey: "sb_publishable_ZUIw-cG8bgkUXeF4oV3oyQ_gY-kTuTZ"
 };
