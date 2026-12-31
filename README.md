@@ -12,7 +12,7 @@ Dve oddelené appky: `cina/` (Dongfeng, Forthing, Hongqi) a `skoda/`. Stránku d
 2. **SQL Editor → New query**: vlož celý `supabase.sql` a daj **Run**.
 3. **Authentication → Sign In / Providers**: vypni **Allow new users to sign up** a ulož.
 4. **Project Settings → API Keys**: adresu projektu a verejný kľúč (publishable alebo anon) daj do `config.js`. Tajný kľúč (secret, service_role) nikam nedávaj.
-5. Repozitár: **Settings → General → Danger Zone → Change visibility → Public**, potom **Settings → Pages → Deploy from a branch → main, / (root)**.
+5. Repozitár musí byť verejný (GitHub Pages zadarmo inak nejde). **Settings → Pages → Deploy from a branch → main, / (root)**.
 
 ## Pridať človeka
 1. **Authentication → Users → Add user → Create new user**: e-mail, prvé heslo, zaškrtni **Auto Confirm User**. Predajca si ho v appke zmení.
