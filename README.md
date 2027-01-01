@@ -21,6 +21,11 @@ Dve oddelené appky: `cina/` (Dongfeng, Forthing, Hongqi) a `skoda/`. Stránku d
 
 Cez demo účet pracujú všetci ako jeden človek, takže si ponuky môžu navzájom meniť aj mazať. Heslo demo účtu sa zmeniť nedá, na zmenu ho treba na chvíľu odomknúť: `update public.clenovia set spolocny = false where meno = 'Demo';`, po zmene znova spusti posledný riadok `predajcovia.sql`.
 
+## Tlačidlo Aktualizovať cenníky
+**SQL Editor → New query**: vlož celý `aktualizacia.sql` a daj **Run**. Pri všetkých troch weboch má vypísať „ide“.
+
+Je v časti Cenníky a môže ho stlačiť každý prihlásený. Cenníky Škoda číta prehliadač priamo z webu, ostatné značky stiahne databáza. Keď je v novom PDF jasné, čo sa zmenilo (ceny, akcie, príplatky, platnosť), cenník sa hneď uloží pre všetkých. Pri inej zmene sa otvorí na kontrolu vedľa PDF. Nový model čínskych značiek appka len ohlási, doplní ho týždenná kontrola. Starý cenník ostáva medzi neplatnými, zmazať ho môže správca. Ak ten istý alebo novší cenník prinesie týždenná kontrola, platí jej verzia.
+
 ## Pridať človeka s vlastným prihlásením
 1. **Authentication → Users → Add user → Create new user**: e-mail, prvé heslo, zaškrtni **Auto Confirm User**. Predajca si ho v appke zmení.
 2. **SQL Editor** (rola `spravca` alebo `predajca`, appky `{cina}`, `{skoda}` alebo `{cina,skoda}`):
@@ -37,6 +42,7 @@ Odobrať prístup: v **Authentication → Users** účet zmaž. Jeho ponuky osta
 Zdrojom sú appky v Claude, priečinky `cina/` a `skoda/` sa vyrábajú skriptom, ručne ich nemeň:
 - kód: `python3 -I nastroje/postav.py kod ZDROJ_CINA ZDROJ_SKODA`
 - cenníky: `python3 -I nastroje/postav.py cenniky cina|skoda EXPORTY... --obrazky PRIECINOK`, potom commit do `main`. Stránka sa obnoví do pár minút.
+- zdroje pre tlačidlo, po každej zmene `cenniky.json`: `node nastroje/zdroje.mjs state.json PRIECINOK` (v priečinku `npm i pdfjs-dist@4`; `state.json` je stav týždennej kontroly).
 - Zmeny správcu v databáze majú prednosť pred súborom `cenniky.json`.
 
 ## Presun na firemný server

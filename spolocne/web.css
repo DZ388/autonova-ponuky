@@ -8,3 +8,5 @@ dialog.heslo{width:min(420px,calc(100vw - 24px));padding:24px;border:1px solid v
 dialog.heslo .volba{display:flex;gap:10px;align-items:center;min-height:44px;font-size:16px;font-weight:400}
 [data-rola=predajca] #firma{display:none}
 #firma{margin-top:36px}
+.rozd{font-size:14px;max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:16px}.rozd div{padding:3px 0;overflow-wrap:anywhere}.rozd .n{font-weight:600}.rozd .s{opacity:.75}.rozd span{display:inline-block;width:1em}
+#aktcaka{margin:20px 0 24px}

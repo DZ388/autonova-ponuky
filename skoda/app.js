@@ -2,6 +2,7 @@ import { parseEur, eur, eurInput, pct, compute } from './pricing.js';
 import { openPdf, pdfText, pdfPhotos, pageCanvas, extract, verifier } from './extract.js';
 import { buildPdf, quoteModel, skDate } from './quote-pdf.js';
 import { loadUpdates, popup, checkLine, bindCheckLine } from './updates.js';
+import { panel as aktPanel, napoj as aktNapoj, upozornenia as aktUpozornenia } from '../spolocne/aktualizacia.js';
 import { geometry } from './geom.js';
 import { parseList, parseTech, build, flat, withOptions, swaps, cellText, cellValue } from './skoda.js';
 
@@ -238,12 +239,18 @@ async function storeQuote(q) {
 }
 
 /* ---------- Cenníky ---------- */
+const AKT = {
+  lists: () => lists, busy: () => busy, openPdf, pdfText, notice, krok: (v, t) => step(v, t),
+  zacni: text => { busy = { ctl: new AbortController(), v: 2, text }; notice(''); $('#akt').disabled = true; progress(); return busy.ctl.signal; },
+  hotovo: () => { busy = null; AKT.zobraz(); }, zobraz: () => { if (location.hash === '#cenniky' && !draft) viewLists(); },
+  obnov: async () => { lists = (await db.collection('lists').get()).docs.map(d => ({ ...copy(d.data()), id: d.id })).sort((x, y) => listName(x).localeCompare(listName(y), 'sk', { numeric: true }) || (y.validFrom || '').localeCompare(x.validFrom || '')); }, skontroluj: d => { draft = d; viewReview(); scrollTo(0, 0); }, skoda: { geometry, parseList, parseTech, build }
+};
 function viewLists() {
   if (draft) return viewReview();
-  main.innerHTML = `<h1>Cenníky</h1><p class="lenspravca">Nový cenník nahraj aj s PDF technických údajov, oba súbory vyber naraz. Pred uložením všetko skontroluješ. Starší cenník toho istého modelu ostane medzi neplatnými, kým ho nevymažeš.</p>
-  <div class="bar"><label class="btn main">Nahrať cenník a technické údaje<input type="file" multiple id="up" accept="application/pdf,.pdf"></label></div><div id="prog" aria-live="polite"></div>
+  main.innerHTML = `<h1>Cenníky</h1>${aktPanel()}<p class="lenspravca">Nový cenník nahraj aj s PDF technických údajov, oba súbory vyber naraz. Pred uložením všetko skontroluješ. Starší cenník toho istého modelu ostane medzi neplatnými, kým ho nevymažeš.</p>
+  <div class="bar"><label class="btn">Nahrať cenník a technické údaje<input type="file" multiple id="up" accept="application/pdf,.pdf"></label></div><div id="prog" aria-live="polite"></div>
   ${checkLine()}${[['', l => !expired(l)], ['Neplatné cenníky', expired]].map(([g, ok]) => { const a = lists.filter(ok); return a.length ? (g ? `<h2>${g}</h2><p class="hint">Ostávajú tu, kým ich ručne nevymažeš.</p>` : '') + a.map(l => `<div class="item"><div><strong>${esc(listName(l))}</strong><br><small>${esc((l.levels || l.trims.map(t => t.name)).join(', '))}${l.engines ? ` · motorizácie: ${l.engines.length}` : ''}${l.validFrom ? ` · platí od ${esc(skDate(l.validFrom))}` : ''}${replaced(l) ? ` · neplatný, nahradil ho cenník od ${esc(skDate(l.replacedFrom))}` : l.validTo ? ` · ${expired(l) ? 'platnosť skončila' : 'platí do'} ${esc(skDate(l.validTo))}` : ''}</small></div><button data-edit="${esc(l.id)}">Upraviť</button><button class="x" data-del="${esc(l.id)}">Vymazať</button></div>`).join('') : ''; }).join('') || '<p class="mut">Zatiaľ tu nie je žiadny cenník.</p>'}`;
-  bindCheckLine(); if (busy) progress();
+  bindCheckLine(); aktNapoj(AKT); if (busy) progress();
   $('#up').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) uploadS(f); };
   main.querySelectorAll('[data-edit]').forEach(b => b.onclick = async () => { const l = copy(lists.find(x => x.id === b.dataset.edit)); draft = { list: l, text: '', doc: null, photos: (l.photos || []).map(p => ({ src: p, on: true })), edit: true }; viewReview(); if (l.pdf) try { draft.doc = await openPdf(new Uint8Array(await (await fetch(blobUrl(l.pdf))).arrayBuffer())); draft.text = await pdfText(draft.doc); if (draft?.list === l) viewReview(); } catch (e) { console.warn('zdrojové PDF', e); } });
   main.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
@@ -334,7 +341,7 @@ function viewReview() {
   <details open><summary>Technické parametre (${l.specs.length} položiek)</summary>${table('specs', 1)}</details>`;
   const missing = l.trims.filter(t => t.price == null).length;
   main.innerHTML = `<h1>${edit ? 'Upraviť' : 'Skontrolovať'} cenník ${esc(listName(l))}</h1>${V ? bad ? `<p class="note">${bad === 1 ? 'Jedno pole má číslo' : `Polia s číslom: ${bad}. Majú číslo`}, ktoré som v texte cenníka nenašiel. ${bad === 1 ? 'Je označené' : 'Sú označené'} červeným okrajom.</p>` : `<p>Všetky čísla som našiel aj v texte PDF. Skontroluj ešte, či sú pri správnej výbave.</p>` : edit ? '' : '<p class="note">Toto PDF je sken, čísla sa nedali automaticky overiť. Porovnaj ich s cenníkom.</p>'}${missing ? '<p class="note">Niektorej výbave chýba cenníková cena. Bez nej sa ponuka nedá spraviť.</p>' : ''}${l.warranty.length ? '' : '<p class="note">Záruku som v cenníku nenašiel. Ak v ňom je, doplň ju nižšie.</p>'}
-  <div class="${doc ? 'two' : ''} review"><form id="rf" novalidate>${body}<div class="bar"><button class="main" id="ok">${edit ? 'Uložiť zmeny' : 'Údaje sedia, uložiť'}</button><button type="button" id="no">Zahodiť</button></div></form>${doc ? '<aside class="side" id="src" tabindex="0" aria-label="Pôvodný cenník"></aside>' : ''}</div>`;
+  ${aktUpozornenia(draft)}<div class="${doc ? 'two' : ''} review"><form id="rf" novalidate>${body}<div class="bar"><button class="main" id="ok">${edit ? 'Uložiť zmeny' : 'Údaje sedia, uložiť'}</button><button type="button" id="no">Zahodiť</button></div></form>${doc ? '<aside class="side" id="src" tabindex="0" aria-label="Pôvodný cenník"></aside>' : ''}</div>`;
   if (doc) { draft.pages ??= (async () => { const a = []; for (let i = 1; i <= doc.numPages; i++) a.push(await pageCanvas(doc, i, 1100)); return a; })(); const mine = draft; mine.pages.then(a => draft === mine && $('#src')?.replaceChildren(...a)); }
   const f = $('#rf'), again = () => { const y = scrollY; viewReview(); scrollTo(0, y); };
   f.addEventListener('input', e => {
@@ -360,7 +367,7 @@ function viewReview() {
       for (const p of draft.photos.filter(p => p.on)) { if (!p.blob) ids.push(p.src); else if (assets) try { p.id ??= (await assets.upload(p.blob)).id; ids.push(p.id); } catch (x) { console.warn(x); lost = true; } else lost = true; }
       if (draft.file && assets && !l.pdf) try { l.pdf = (await assets.upload(draft.file)).id; } catch (x) { console.warn(x); }
       l.photos = ids; for (const k of ['colors', 'options']) l[k] = l[k].filter(x => x.name.trim()); for (const k of ['equipment', 'specs']) l[k] = l[k].filter(x => x.l.trim()); l.warranty = l.warranty.filter(w => w.trim());
-      await store(copy(l)); const prev = !edit && l.replaces && lists.find(x => x.id === l.replaces); if (prev) await store({ ...copy(prev), replacedBy: l.id, replacedFrom: l.validFrom }); draft = null; form = { ...newForm(l), ...(form ? { name: form.name, addr: form.addr, contact: form.contact } : {}) }; current = null;
+      if (draft.auto) Object.assign(l, await draft.auto(copy(l))); else await store(copy(l)); const prev = !edit && !draft.auto && l.replaces && lists.find(x => x.id === l.replaces); if (prev) await store({ ...copy(prev), replacedBy: l.id, replacedFrom: l.validFrom }); draft = null; form = { ...newForm(l), ...(form ? { name: form.name, addr: form.addr, contact: form.contact } : {}) }; current = null;
       notice(lost ? 'Cenník je uložený, ale fotky sa uložiť nepodarilo.' : 'Cenník je uložený.', lost); location.hash = '#ponuka'; scrollTo(0, 0);
     } catch (x) { console.error(x); notice('Cenník sa nepodarilo uložiť. Skús to znova.', true); b.disabled = false; b.textContent = 'Skúsiť uložiť znova'; }
   });
