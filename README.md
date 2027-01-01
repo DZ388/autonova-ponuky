@@ -17,7 +17,7 @@ Dve oddelené appky: `cina/` (Dongfeng, Forthing, Hongqi) a `skoda/`. Stránku d
 ## Predajcovia a demo účet
 1. **Authentication → Users → Add user → Create new user**: `demo@autonova.sk`, heslo, zaškrtni **Auto Confirm User**.
 2. **SQL Editor → New query**: vlož celý `predajcovia.sql` a daj **Run**. Vypíše „Demo: predajca, cina + skoda, spoločný účet so zamknutým heslom“.
-3. V appke ako správca: **Predajcovia → Pridať predajcu**. Pri ponuke sa potom vyberie, kto ju robí. Každá appka má vlastný zoznam.
+3. V appke: **Predajcovia → Pridať predajcu**. Pridať môže každý prihlásený, aj demo účet. Upravuje a maže správca. Pri ponuke sa potom vyberie, kto ju robí. Každá appka má vlastný zoznam.
 
 Cez demo účet pracujú všetci ako jeden človek, takže si ponuky môžu navzájom meniť aj mazať. Heslo demo účtu sa zmeniť nedá, na zmenu ho treba na chvíľu odomknúť: `update public.clenovia set spolocny = false where meno = 'Demo';`, po zmene znova spusti posledný riadok `predajcovia.sql`.
 

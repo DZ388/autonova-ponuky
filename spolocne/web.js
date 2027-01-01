@@ -28,7 +28,7 @@
   const ucty = {
     spravca: () => ja.rola === 'spravca', ja: () => user.id, zoznam: () => ludia, nacitaj: nacitajLudi,
     uloz: async (id, n) => {
-      if (!maZoznam) throw new Error('V databáze chýba tabuľka predajcovia, spusti predajcovia.sql');
+      if (!maZoznam) { await nacitajLudi(); if (!maZoznam) throw Object.assign(new Error('V databáze chýba tabuľka predajcovia, spusti predajcovia.sql'), { code: 'bez-zoznamu' }); if (id === '') id = mojPredajca()?.id; }
       const q = sb.from('predajcovia'), r = must(await (id ? q.update(n).eq('id', id) : q.insert({ app: APP, ...n })).select('id')); if (!r.length) throw new Error('nezmenené');
       await nacitajLudi();
     },

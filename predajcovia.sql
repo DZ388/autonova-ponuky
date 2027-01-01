@@ -48,7 +48,7 @@ grant insert (app, meno, telefon, email), update (meno, telefon, email, aktivny)
 drop policy if exists pr_citat on public.predajcovia;
 create policy pr_citat on public.predajcovia for select to authenticated using (ponuky.je_clen(app));
 drop policy if exists pr_pridat on public.predajcovia;
-create policy pr_pridat on public.predajcovia for insert to authenticated with check (ponuky.je_spravca(app));
+create policy pr_pridat on public.predajcovia for insert to authenticated with check (ponuky.je_clen(app));  -- pridať môže každý prihlásený, aj demo účet
 drop policy if exists pr_menit on public.predajcovia;
 create policy pr_menit on public.predajcovia for update to authenticated
   using (ponuky.je_spravca(app) or (ponuky.je_clen(app) and user_id = (select auth.uid())))
