@@ -39,15 +39,28 @@
     const ids = new Set(JSON.stringify(rows).match(/ulozisko\/[a-z]+\/[0-9a-f-]+/g) || []);
     await Promise.all([...ids].filter(id => !obrazky.has(id)).map(async id => { const { data } = await sb.storage.from(BUCKET).download(id.slice(9)); if (data) obrazky.set(id, URL.createObjectURL(data)); }));
   }
-  /** Cenníky = súbor cenniky.json z repozitára + zmeny správcu v databáze. */
+  /** Cenník z tlačidla Aktualizovať cenníky nahrádza starší. Keď už ten istý alebo novší priniesla týždenná kontrola, má prednosť ona. */
+  function nahrad(m, id, d) {
+    for (let s = m.get(d.replaces), i = 0; s && i < 50; i++) {
+      if (!s.replacedBy || !m.has(s.replacedBy)) { s.replacedBy = id; s.replacedFrom = d.platiOd || d.validFrom; return; }
+      if (s.replacedBy === id) return; const n = m.get(s.replacedBy);
+      if ((n.validFrom || '') >= (d.validFrom || '') && !(n.zdroj && (n.cas || '') < (d.cas || ''))) { d.replacedBy = s.replacedBy; d.replacedFrom = s.replacedFrom; return; }
+      s = n;
+    }
+  }
+  let zTlacidla = [];
+  /** Cenníky = súbor cenniky.json z repozitára + zmeny správcu a cenníky z tlačidla v databáze. */
   async function cenniky() {
     const rows = await vsetko('lists'), m = new Map(zaklad.lists.map(({ id, ...d }) => [id, copy(d)])), gone = new Set();
     for (const r of rows) {
       const b = m.get(r.id);
       if (r.data.zmazane) { m.delete(r.id); gone.add(r.id); continue; }
+      if (r.data.auto && b) continue;
       m.set(r.id, b?.replacedBy && !r.data.replacedBy ? { ...r.data, replacedBy: b.replacedBy, replacedFrom: b.replacedFrom } : r.data);
     }
-    for (const d of m.values()) if (gone.has(d.replacedBy)) { delete d.replacedBy; delete d.replacedFrom; }
+    zTlacidla = [...m].filter(([, d]) => d.zdroj && d.replaces).sort(([, a], [, b]) => (a.cas || '').localeCompare(b.cas || ''));
+    for (const [id, d] of zTlacidla) nahrad(m, id, d);
+    for (const d of m.values()) if (gone.has(d.replacedBy) || d.replacedBy && !m.has(d.replacedBy)) { delete d.replacedBy; delete d.replacedFrom; }
     await nacitajObrazky(rows); return [...m].map(([id, d]) => snap(id, d));
   }
   async function ponuky() {
@@ -60,7 +73,7 @@
   }
   const db = {
     collection: k => ({ get: async () => {
-      if (k === 'updates') return { docs: zaklad.updates.map(({ id, ...d }) => snap(id, d)) };
+      if (k === 'updates') return { docs: [...zaklad.updates.map(({ id, ...d }) => snap(id, d)), ...zTlacidla.filter(([, d]) => d.cas).map(([id, d]) => snap('tlacidlo-' + id, { at: d.cas, items: [{ type: 'updated', listId: id, oldListId: d.replaces, name: `${d.brand} ${d.model}`, validFrom: d.validFrom, validTo: d.validTo, changes: d.zmeny || [], note: d.poznamka || '' }] }))] };
       if (k === 'quotes') await nastavenia();                              // logo do starších ponúk
       return { docs: k === 'lists' ? await cenniky() : await ponuky() };
     } }),
@@ -73,6 +86,7 @@
           if (path === 'settings/main') {
             logo = d.logo || '';
           }
+          if (k === 'lists') delete d.auto;
           if (k === 'quotes') { delete d.autor; delete d.moja; if (d.dealer?.logo && d.dealer.logo === logo) d.dealer.logo = LOGO; }
           must(await T().upsert({ app: APP, kolekcia: k, id, data: d }));
         },
@@ -148,6 +162,16 @@
     zapamatajPredajcu: id => { try { localStorage.setItem('predajca-' + APP, id); } catch { } },
     strankaPredajcov: window.PREDAJCOVIA(ucty),
     obrazok: id => /^(blob:|data:|farby\/)/.test(id) ? id : id.startsWith('ulozisko/') ? obrazky.get(id) || 'chyba' : `fotky/${encodeURIComponent(id)}.jpg`,
+    /** Časť súboru alebo stránka z webu značky cez databázu (aktualizacia.sql). */
+    stiahni: async (adresa, od, kolko) => {
+      const r = await sb.rpc('stiahni_cennik', { adresa, od, ...(kolko ? { kolko } : {}) });
+      if (r.error) throw Object.assign(new Error(r.error.message), { code: ['PGRST202', '42883', '42501'].includes(r.error.code) ? 'sql' : 'web' }); return r.data;
+    },
+    /** Cenník z tlačidla. Smie ho pridať každý prihlásený, prepísať ním nič nejde. Keď ho práve pridal kolega, netreba nič. */
+    pridajCennik: async ({ id, ...d }) => {
+      const r = await sb.from('dokumenty').insert({ app: APP, kolekcia: 'lists', id, data: { ...copy(d), auto: true, cas: new Date().toISOString() } });
+      if (r.error && r.error.code !== '23505') throw Object.assign(new Error(r.error.message), { code: r.error.code === '42501' ? 'sql' : 'db' });
+    },
     /** Nové číslo ponuky pre rok z predbežného čísla CP-RRRR-NNNN. */
     cislo: async no => must(await sb.rpc('daj_cislo', { a: APP, r: Number(no.split('-')[1]) }))
   };

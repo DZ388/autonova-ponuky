@@ -68,12 +68,29 @@ function viewSaved() {""", app)
     q = (out / 'quote-pdf.js').read_text(); (out / 'quote-pdf.js').write_text(swap(q, '[q.dealer.person, q.dealer.contact]', "[q.dealer.person, ...(q.dealer.contact || '').split('\\n')]", app))
     s = re.sub(r"notice\('Ukladanie tu nefunguje\.[^']*', true\)", "notice('Ukladanie nefunguje. Obnov stránku.', true)", s)
     if app == 'cina':
-        s = swap(s, '<p>Nahraj cenník jedného modelu v PDF. Čítanie trvá jednu až tri minúty a pred uložením všetko skontroluješ.</p>', '<p>Nové a zmenené cenníky dopĺňa týždenná kontrola webov.</p>', app)
+        s = swap(s, '<p>Nahraj cenník jedného modelu v PDF. Čítanie trvá jednu až tri minúty a pred uložením všetko skontroluješ.</p>', '<p>Nové a zmenené cenníky dopĺňa aj týždenná kontrola webov.</p>', app)
         s = cut(s, '<div class="bar"><label class="btn main">Nahrať PDF cenník', '<div id="prog"', '', app)
         s = swap(s, "  $('#up').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };\n", '', app)
     else:
         s = swap(s, '<p>Nový cenník nahraj aj', '<p class="lenspravca">Nový cenník nahraj aj', app)
         s = swap(s, "sampling_disabled: 'Claude nie je na tomto účte dostupný.'", "sampling_disabled: 'Toto PDF nemá rozloženie cenníka Škoda, appka ho nevie prečítať.'", app)
+    # Tlačidlo Aktualizovať cenníky (spolocne/aktualizacia.js)
+    s = swap(s, "import { loadUpdates, popup, checkLine, bindCheckLine } from './updates.js';", "import { loadUpdates, popup, checkLine, bindCheckLine } from './updates.js';\nimport { panel as aktPanel, napoj as aktNapoj, upozornenia as aktUpozornenia } from '../spolocne/aktualizacia.js';", app)
+    s = swap(s, '/* ---------- Cenníky ---------- */', '''/* ---------- Cenníky ---------- */
+const AKT = {
+  lists: () => lists, busy: () => busy, openPdf, pdfText, notice, krok: (v, t) => step(v, t),
+  zacni: text => { busy = { ctl: new AbortController(), v: 2, text }; notice(''); $('#akt').disabled = true; progress(); return busy.ctl.signal; },
+  hotovo: () => { busy = null; AKT.zobraz(); }, zobraz: () => { if (location.hash === '#cenniky' && !draft) viewLists(); },
+  obnov: async () => { ZORAD }, skontroluj: d => { draft = d; viewReview(); scrollTo(0, 0); }SKODA
+};'''.replace('ZORAD', "lists = sortLists((await db.collection('lists').get()).docs.map(d => ({ ...copy(d.data()), id: d.id })));" if app == 'cina' else "lists = (await db.collection('lists').get()).docs.map(d => ({ ...copy(d.data()), id: d.id })).sort((x, y) => listName(x).localeCompare(listName(y), 'sk', { numeric: true }) || (y.validFrom || '').localeCompare(x.validFrom || ''));").replace('SKODA', '' if app == 'cina' else ', skoda: { geometry, parseList, parseTech, build }'), app)
+    s = swap(s, 'bindCheckLine();', 'bindCheckLine(); aktNapoj(AKT);', app)
+    s = swap(s, '<div id="prog" aria-live="polite"></div>', '<div id="prog" aria-live="polite"></div>' if app == 'skoda' else '${aktPanel()}<div id="prog" aria-live="polite"></div>', app)
+    if app == 'skoda':
+        s = swap(s, '<h1>Cenníky</h1>', '<h1>Cenníky</h1>${aktPanel()}', app)
+        s = swap(s, '<label class="btn main">Nahrať cenník', '<label class="btn">Nahrať cenník', app)
+        s = swap(s, 'const prev = !edit && l.replaces', 'const prev = !edit && !draft.auto && l.replaces', app)
+    s = swap(s, 'await store(copy(l)); ' + ('draft = null' if app == 'cina' else 'const prev'), 'if (draft.auto) Object.assign(l, await draft.auto(copy(l))); else await store(copy(l)); ' + ('draft = null' if app == 'cina' else 'const prev'), app)
+    s = swap(s, "<div class=\"${doc ? 'two' : ''} review\">", "${aktUpozornenia(draft)}<div class=\"${doc ? 'two' : ''} review\">", app)
     if 'claude.ai' in s: sys.exit(app + ': v texte ostalo claude.ai')
     (out / 'app.js').write_text(s)
     u = (out / 'updates.js').read_text(); (out / 'updates.js').write_text(swap(u, "'cenniky-videne'", f"'cenniky-videne-{app}'", app))
@@ -82,8 +99,8 @@ function viewSaved() {""", app)
     h = swap(h, '>Predajca</a>', '>Predajcovia</a>', app)
     h = re.sub(r'<meta name="claude:search"[^>]*>\n?', '', h)
     h = swap(h, '<link rel="stylesheet" href="app.css">', """<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
-<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="../spolocne/web.css">""", app)
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co WEBY blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="../spolocne/web.css">""".replace(' WEBY', ' https://webapps.skoda-auto.sk' if app == 'skoda' else ''), app)
     h = swap(h, '<script src="lib/jspdf.umd.min.js">', '<script src="../config.js"></script><script src="../spolocne/supabase-2.119.2.js"></script><script src="../spolocne/predajcovia.js"></script><script src="../spolocne/web.js"></script>\n<script src="lib/jspdf.umd.min.js">', app)
     (out / 'index.html').write_text(h)
 
